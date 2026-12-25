@@ -15,6 +15,14 @@
 // ▼▼▼ DÁN LINK APPS SCRIPT (kết thúc bằng /exec) VÀO GIỮA 2 DẤU NHÁY ▼▼▼
 const LINK_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycbxOy7OAhCJRU4j6Ex8Mieb_9gQEC95UWK-LO1KXkoIZxJFifuAyvIkiXWi82uFDRa6U/exec";
 // ▲▲▲ CHỈ SỬA DÒNG TRÊN ▲▲▲
+
+// Tự nhận ĐVVC theo ký tự đầu của mã. Tên phải giống cột ĐVVC trong tab Cài đặt.
+const DAU_MA = [
+  ['SPX', /^SPXVN/],
+  ['GHN', /^(VNGH|G)/],
+  ['J&T', /^86\d+$/],
+  ['BEST', /^TTVN/]
+];
 </script>
 <style>
 :root{--navy:#14213d;--bg:#eef1f6;--card:#fff;--ink:#14213d;--mute:#56617a;--line:#cfd6e3;--ok:#0b7a4b;--bad:#c01f2e;--wait:#8a5a00}
@@ -55,7 +63,14 @@ video,#khung{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;d
 #bao.ok{background:#d5f1e3;color:#064a2d}#bao.bad{background:var(--bad);color:#fff}
 #so{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--navy);color:#fff;border-radius:14px;padding:10px 16px}
 #sl{font-size:56px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
-#so div:last-child{text-align:right}
+#tungDv{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#tungDv span{background:var(--card);border-radius:8px;padding:5px 10px;font-variant-numeric:tabular-nums}
+dialog{border:0;border-radius:16px;padding:18px;width:min(92vw,420px);color:var(--ink)}
+dialog::backdrop{background:rgba(11,18,34,.7)}
+dialog h2{margin:0}dialog #maLa{font-size:20px;font-weight:700;overflow-wrap:anywhere;margin:6px 0 14px}
+#chonDv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+#chonDv button{min-height:56px;font-size:18px}
+#boMa{width:100%}
 #cho{margin:8px 2px;font-size:14px;color:var(--wait);font-weight:600}
 form.tay{display:flex;gap:8px;margin:10px 0}
 form.tay button{flex:none}
@@ -108,11 +123,12 @@ li.trong{color:var(--mute);padding:14px}
     <button id="moCam" class="chinh">Bật camera quét</button>
     <button id="den" hidden>Đèn</button>
   </div>
-  <div id="bao" role="status"><b>Chưa quét</b><span>Chọn ĐVVC rồi bật camera</span></div>
+  <div id="bao" role="status"><b>Chưa quét</b><span>App tự nhận ĐVVC theo mã vận đơn</span></div>
   <div id="so">
-    <div><div id="tenDv"></div><div id="ngay"></div></div>
-    <div><div id="sl">0</div><div id="tong"></div></div>
+    <div><div>Tổng đơn hôm nay</div><div id="ngay"></div></div>
+    <div id="sl">0</div>
   </div>
+  <div id="tungDv"></div>
   <div id="cho" role="status"></div>
   <form class="tay" id="fTay">
     <input id="tay" aria-label="Nhập mã bằng tay" placeholder="Tem mờ? Nhập mã bằng tay" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -122,6 +138,13 @@ li.trong{color:var(--mute);padding:14px}
   <ul id="ds"></ul>
   <div class="cuoi"><button id="thuTieng">Nghe thử tiếng</button><button id="thoat">Đăng xuất</button></div>
 </main>
+
+<dialog id="hoi" aria-labelledby="hoiTen">
+  <h2 id="hoiTen">Mã lạ, chọn ĐVVC</h2>
+  <div id="maLa"></div>
+  <div id="chonDv"></div>
+  <button id="boMa">Bỏ qua mã này</button>
+</dialog>
 
 <script src="https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js"></script>
 <script>
@@ -138,6 +161,7 @@ const dmy = s => s.split('-').reverse().join('/');
 let phien = kho.get('phien', ''), ten = '';
 let cho = kho.get('cho', []);      // mã chờ gửi, giữ lại khi mất mạng / tắt app
 let daCo = new Map();              // mã -> {id,code,dvvc,nv,ts}
+let dsDv = [], boQua = new Set();
 let dem = {}, ngayDem = '', dangGui = false, loiMang = '';
 
 async function goi(action, them) {
@@ -157,7 +181,9 @@ async function taiDuLieu() {
   daCo = new Map(r.daCo.map(([id, code, dvvc, nv, ts]) => [code, { id, code, dvvc, nv, ts }]));
   cho.forEach(x => { if (!daCo.has(x.code)) daCo.set(x.code, x); });
   dem = r.dem; ngayDem = r.ngay;
-  doChon($('dvvc'), r.dvvc, 'Chọn ĐVVC', kho.get('dvvc', ''));
+  dsDv = r.dvvc;
+  // mặc định tự nhận; các ĐVVC chưa có đầu mã (như Hoả tốc) thì chọn tay
+  doChon($('dvvc'), dsDv.filter(x => !DAU_MA.some(d => d[0] === x)), 'Tự nhận diện', '');
   ten = r.ten; $('ten').textContent = ten;
   return r;
 }
@@ -242,7 +268,6 @@ $('bCopy').onclick = async () => {
 };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
-$('dvvc').onchange = e => { kho.set('dvvc', e.target.value); ve(); };
 
 /* ---------- Âm thanh ---------- */
 let ac;
@@ -260,6 +285,10 @@ function tieng(kieu, tan, luc, dai, to) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(to, t + .008);
   g.gain.setValueAtTime(to, t + dai - .02); g.gain.linearRampToValueAtTime(0, t + dai);
   o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dai);
+}
+function bipHoi() { // mã lạ: bíp bíp
+  if (!ac) return;
+  moLoa(); tieng('square', 1200, 0, .12, .5); tieng('square', 1200, .2, .12, .5);
 }
 function bip(tot) {
   try { navigator.vibrate && navigator.vibrate(tot ? 60 : [400, 120, 400]); } catch (e) {}
@@ -281,18 +310,38 @@ function bao(tot, dau, noi, im) {
 const moTa = x => `${x.dvvc}, ${x.nv} quét lúc ${gio(x.ts)} ngày ${dmy(ngay(x.ts))}`;
 
 /* ---------- Nhận mã ---------- */
+function nhanDien(code) {
+  const d = DAU_MA.find(x => x[1].test(code));
+  return d && dsDv.includes(d[0]) ? d[0] : '';
+}
+// trả về true khi mã đã được nhận hoặc đang chờ chọn ĐVVC
 function nhan(tho) {
+  if ($('hoi').open) return false;
   const code = String(tho).trim().toUpperCase();
-  const dvvc = $('dvvc').value, nv = ten;
-  if (!dvvc) { bao(false, 'Chưa lưu', 'Hãy chọn ĐVVC trước'); return false; }
   if (!/^[A-Z0-9-]{6,40}$/.test(code)) { bao(false, 'Mã không hợp lệ', code); return false; }
   const cu = daCo.get(code);
   if (cu) { bao(false, 'Trùng: ' + code, moTa(cu)); return false; }
-  const x = { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), code, dvvc, nv, ts: Date.now() };
+  const dvvc = $('dvvc').value || nhanDien(code);
+  if (dvvc) them(code, dvvc); else hoiDv(code);
+  return true;
+}
+function them(code, dvvc) {
+  const x = { id: Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10), code, dvvc, nv: ten, ts: Date.now() };
   daCo.set(code, x); cho.push(x); kho.set('cho', cho);
   bao(true, code, 'Đã nhận, ' + dvvc);
   ve(); gui();
-  return true;
+}
+function hoiDv(code) {
+  $('maLa').textContent = code;
+  $('chonDv').replaceChildren(...dsDv.map(d => {
+    const b = document.createElement('button');
+    b.textContent = d;
+    b.onclick = () => { moLoa(); $('hoi').close(); them(code, d); };
+    return b;
+  }));
+  $('boMa').onclick = () => { boQua.add(code); $('hoi').close(); };
+  $('hoi').showModal();
+  bipHoi();
 }
 $('fTay').onsubmit = e => { e.preventDefault(); moLoa(); if ($('tay').value.trim() && nhan($('tay').value)) $('tay').value = ''; };
 
@@ -346,19 +395,21 @@ async function xoa(x, nut) {
 }
 
 function ve() {
-  const nay = ngay(Date.now()), dv = $('dvvc').value, d = { ...dem };
+  const nay = ngay(Date.now()), d = { ...dem };
   cho.forEach(x => { if (ngay(x.ts) === nay) d[x.dvvc] = (d[x.dvvc] || 0) + 1; });
-  $('tenDv').textContent = dv || 'Chưa chọn ĐVVC';
   $('ngay').textContent = dmy(nay);
-  $('sl').textContent = dv ? d[dv] || 0 : 0;
-  $('tong').textContent = 'Tổng hôm nay: ' + Object.values(d).reduce((a, b) => a + b, 0);
+  $('sl').textContent = Object.values(d).reduce((a, b) => a + b, 0);
+  $('tungDv').replaceChildren(...[...new Set([...dsDv, ...Object.keys(d)])].map(x => {
+    const o = document.createElement('span'), b = document.createElement('b');
+    b.textContent = d[x] || 0; o.append(x + ' ', b); return o;
+  }));
   $('cho').textContent = cho.length ? (loiMang ? loiMang + ' (' : 'Đang gửi (') + cho.length + ' mã chờ)' : '';
-  const ds = [...daCo.values()].filter(x => (!dv || x.dvvc === dv) && ngay(x.ts) === nay).sort((a, b) => b.ts - a.ts).slice(0, 50);
+  const ds = [...daCo.values()].filter(x => ngay(x.ts) === nay).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const idCho = new Set(cho.map(x => x.id));
   $('ds').replaceChildren(...(ds.length ? ds.map(x => {
     const li = document.createElement('li'), o = document.createElement('div'), b = document.createElement('b'),
       s = document.createElement('small'), n = document.createElement('button');
-    b.textContent = x.code; s.textContent = `${gio(x.ts)}, ${x.nv}${idCho.has(x.id) ? ', đang gửi' : ''}`;
+    b.textContent = x.code; s.textContent = `${x.dvvc}, ${gio(x.ts)}, ${x.nv}${idCho.has(x.id) ? ', đang gửi' : ''}`;
     n.textContent = 'Xoá'; n.setAttribute('aria-label', 'Xoá mã ' + x.code); n.onclick = () => xoa(x, n);
     o.append(b, s); li.append(o, n); return li;
   }) : [Object.assign(document.createElement('li'), { className: 'trong', textContent: 'Chưa có mã nào' })]));
@@ -369,7 +420,6 @@ let luong, chay = false, khoaMan;
 const cv = $('khung'), cx = cv.getContext('2d', { willReadFrequently: true });
 async function batCam() {
   moLoa();
-  if (!$('dvvc').value) { bao(false, 'Chưa bật camera', 'Hãy chọn ĐVVC trước'); return; }
   $('moCam').disabled = true;
   try {
     luong = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
@@ -416,19 +466,23 @@ async function quet(cua) {
         const w = Math.round(v.clientWidth / tl), h = Math.round(v.clientHeight / tl);
         if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         cx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, w, h);
+        if ($('hoi').open) { await new Promise(r => setTimeout(r, 150)); luc = performance.now(); continue; }
         const kq = await doc.detect(cv);
         if (!chay || luong !== cua) return;
         loi = 0;
-        // bỏ qua QR quà tặng / link web; nhiều mã trong khung: lấy mã gần vạch đỏ nhất
+        // bỏ qua QR quà tặng / link web; nhiều mã trong khung: ưu tiên mã nhận ra ĐVVC, rồi mã gần vạch đỏ nhất
+        const ma = k => k.rawValue.trim().toUpperCase();
         const xa = m => Math.abs(m.boundingBox.y + m.boundingBox.height / 2 - h / 2);
-        const m = kq.filter(k => /^[A-Z0-9-]{6,40}$/i.test(k.rawValue.trim())).sort((a, b) => xa(a) - xa(b))[0];
+        const m = kq.filter(k => /^[A-Z0-9-]{6,40}$/i.test(k.rawValue.trim())).filter(k => !boQua.has(ma(k)))
+          .sort((a, b) => !nhanDien(ma(a)) - !nhanDien(ma(b)) || xa(a) - xa(b))[0];
         if (m) {
-          const c = m.rawValue.trim().toUpperCase();
+          const c = ma(m);
           lanUng = c === ung ? lanUng + 1 : 1; ung = c;
           const t = performance.now();
           // cùng một mã vẫn nằm trong khung thì không xử lý lại
           if (c === vua && t - luc < 1500) luc = t;
-          else if (lanUng >= 2) { vua = c; luc = t; nhan(c); }
+          else if (lanUng >= ($('dvvc').value || nhanDien(c) ? 2 : 5)) // mã lạ: chờ chắc hơn rồi mới hỏi
+            { vua = c; luc = t; nhan(c); }
         }
       }
     } catch (e) {
