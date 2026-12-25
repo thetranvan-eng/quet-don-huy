@@ -48,6 +48,13 @@ main{max-width:560px;margin:0 auto;padding:12px 12px calc(24px + env(safe-area-i
 .the button{margin-top:10px}
 #ten{min-height:46px;display:flex;align-items:center;font-weight:600;overflow-wrap:anywhere;line-height:1.2}
 #app{padding-top:max(12px,env(safe-area-inset-top))}
+.hangNgay{display:block;width:100%;text-align:left;padding:12px 14px;margin-bottom:8px;font-weight:400;border-radius:12px}
+.hangNgay b{display:flex;justify-content:space-between;font-size:18px}
+.hangNgay small{color:var(--mute);font-size:14px}
+#ls{padding-top:max(12px,env(safe-area-inset-top))}
+#ls h2{font-size:22px;margin:14px 0 8px}
+#lsTin{color:var(--mute);margin:8px 2px}
+#xemLs{width:100%;margin-top:18px}
 .cuoi{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
 #vao button{width:100%}
 .loi{color:var(--bad);font-weight:600;min-height:24px;margin-top:10px}
@@ -136,7 +143,15 @@ li.trong{color:var(--mute);padding:14px}
   </form>
   <h2>Mã quét hôm nay</h2>
   <ul id="ds"></ul>
+  <button id="xemLs">Xem các ngày đã quét</button>
   <div class="cuoi"><button id="thuTieng">Nghe thử tiếng</button><button id="thoat">Đăng xuất</button></div>
+</main>
+
+<main id="ls" hidden>
+  <button id="lsLui">Quay lại</button>
+  <h2 id="lsTen"></h2>
+  <div id="lsTin" role="status"></div>
+  <div id="lsND"></div>
 </main>
 
 <dialog id="hoi" aria-labelledby="hoiTen">
@@ -161,7 +176,7 @@ const dmy = s => s.split('-').reverse().join('/');
 let phien = kho.get('phien', ''), ten = '';
 let cho = kho.get('cho', []);      // mã chờ gửi, giữ lại khi mất mạng / tắt app
 let daCo = new Map();              // mã -> {id,code,dvvc,nv,ts}
-let dsDv = [], boQua = new Set();
+let duocXoa = false, dsDv = [], boQua = new Set();
 let dem = {}, ngayDem = '', dangGui = false, loiMang = '';
 
 async function goi(action, them) {
@@ -184,7 +199,7 @@ async function taiDuLieu() {
   dsDv = r.dvvc;
   // mặc định tự nhận; các ĐVVC chưa có đầu mã (như Hoả tốc) thì chọn tay
   doChon($('dvvc'), dsDv.filter(x => !DAU_MA.some(d => d[0] === x)), 'Tự nhận diện', '');
-  ten = r.ten; $('ten').textContent = ten;
+  ten = r.ten; duocXoa = !!r.duocXoa; $('ten').textContent = ten;
   return r;
 }
 function doChon(el, ds, nhac, cu) {
@@ -206,7 +221,7 @@ async function vao() {
 }
 function quenPhien() { phien = ''; kho.set('phien', ''); }
 function veDangNhap(msg) {
-  tatCam(); $('app').hidden = true; $('vao').hidden = false; $('loiVao').textContent = msg || ''; banVao(false);
+  tatCam(); $('app').hidden = true; $('ls').hidden = true; $('vao').hidden = false; $('loiVao').textContent = msg || ''; banVao(false);
 }
 $('thoat').onclick = () => {
   if (cho.length) { bao(false, 'Chưa đăng xuất được', 'Còn ' + cho.length + ' mã chưa gửi, chờ gửi xong'); return; }
@@ -372,26 +387,29 @@ async function gui() {
   if (tiep) gui();
 }
 setInterval(() => {
-  if ($('app').hidden) return;
+  if (!$('vao').hidden) return;
   gui();
   if (ngayDem && ngay(Date.now()) !== ngayDem) { ngayDem = ngay(Date.now()); dem = {}; ve(); }
 }, 5000);
 addEventListener('online', gui);
 
-async function xoa(x, nut) {
+async function xoa(x, nut, xong) {
   if (cho.some(i => i.id === x.id)) { bao(false, 'Chưa xoá được', 'Mã đang gửi, thử lại sau vài giây'); return; }
   if (nut.dataset.chac !== '1') {
     nut.dataset.chac = '1'; nut.textContent = 'Chắc chắn?';
     setTimeout(() => { nut.dataset.chac = ''; nut.textContent = 'Xoá'; }, 3000); return;
   }
   nut.disabled = true;
+  let duoc = false;
   try {
     const r = await goi('xoa', { id: x.id });
     if (!r.ok) throw new Error(r.msg);
-    daCo.delete(x.code); dem = r.dem; ngayDem = r.ngay;
+    daCo.delete(x.code); duoc = true; dem = r.dem; ngayDem = r.ngay;
     bao(true, 'Đã xoá ' + x.code, 'Có thể quét lại mã này', true);
-  } catch (e) { bao(false, 'Chưa xoá được', e.message === 'Failed to fetch' ? 'Mất kết nối, thử lại' : e.message); }
+  } catch (e) { bao(false, 'Chưa xoá được', /fetch|abort|load failed/i.test(e.message) ? 'Mất kết nối, thử lại' : e.message); }
   ve();
+  nut.disabled = false;
+  if (xong) xong(duoc);
 }
 
 function ve() {
@@ -406,14 +424,71 @@ function ve() {
   $('cho').textContent = cho.length ? (loiMang ? loiMang + ' (' : 'Đang gửi (') + cho.length + ' mã chờ)' : '';
   const ds = [...daCo.values()].filter(x => ngay(x.ts) === nay).sort((a, b) => b.ts - a.ts).slice(0, 50);
   const idCho = new Set(cho.map(x => x.id));
-  $('ds').replaceChildren(...(ds.length ? ds.map(x => {
-    const li = document.createElement('li'), o = document.createElement('div'), b = document.createElement('b'),
-      s = document.createElement('small'), n = document.createElement('button');
-    b.textContent = x.code; s.textContent = `${x.dvvc}, ${gio(x.ts)}, ${x.nv}${idCho.has(x.id) ? ', đang gửi' : ''}`;
-    n.textContent = 'Xoá'; n.setAttribute('aria-label', 'Xoá mã ' + x.code); n.onclick = () => xoa(x, n);
-    o.append(b, s); li.append(o, n); return li;
-  }) : [Object.assign(document.createElement('li'), { className: 'trong', textContent: 'Chưa có mã nào' })]));
+  $('ds').replaceChildren(...(ds.length ? ds.map(x => dongMa(x, idCho.has(x.id) ? ', đang gửi' : '')) :
+    [Object.assign(document.createElement('li'), { className: 'trong', textContent: 'Chưa có mã nào' })]));
 }
+function dongMa(x, them, xong) {
+  const li = document.createElement('li'), o = document.createElement('div'), b = document.createElement('b'), s = document.createElement('small');
+  b.textContent = x.code; s.textContent = `${x.dvvc}, ${gio(x.ts)}, ${x.nv}${them || ''}`;
+  o.append(b, s); li.append(o);
+  if (duocXoa && x.id) {
+    const n = document.createElement('button');
+    n.textContent = 'Xoá'; n.setAttribute('aria-label', 'Xoá mã ' + x.code); n.onclick = () => xoa(x, n, xong);
+    li.append(n);
+  }
+  return li;
+}
+
+/* ---------- Xem các ngày đã quét ---------- */
+const tongDem = d => Object.values(d).reduce((a, b) => a + b, 0);
+const ghiDem = d => Object.entries(d).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join(', ');
+let luotLs = 0; // bỏ kết quả về trễ khi đã chuyển màn hình
+async function taiLs(tieuDe, lenh, them, ve1) {
+  const luot = ++luotLs;
+  $('lsTen').textContent = tieuDe; $('lsND').replaceChildren(); $('lsTin').textContent = 'Đang tải…';
+  scrollTo(0, 0);
+  let r;
+  try { r = await goi(lenh, them); } catch (e) { r = { msg: 'Không kết nối được. Quay lại rồi thử lại.' }; }
+  if (luot !== luotLs) return;
+  if (r.err === 'phien' || r.err === 'chan') { quenPhien(); veDangNhap(r.msg); return; }
+  $('lsTin').textContent = r.ok ? '' : r.msg;
+  if (r.ok) ve1(r);
+}
+function veLichSu() {
+  tatCam(); $('app').hidden = true; $('ls').hidden = false;
+  $('lsLui').onclick = () => { luotLs++; $('ls').hidden = true; $('app').hidden = false; ve(); };
+  taiLs('Các ngày đã quét', 'lichSu', {}, r => {
+    if (!r.cacNgay.length) $('lsTin').textContent = 'Chưa có ngày nào';
+    $('lsND').replaceChildren(...r.cacNgay.map(n => {
+      const o = document.createElement('button'), b = document.createElement('b'), t = document.createElement('span'),
+        sl = document.createElement('span'), s = document.createElement('small');
+      o.className = 'hangNgay';
+      t.textContent = dmy(n.ngay); sl.textContent = tongDem(n.dem) + ' đơn'; s.textContent = ghiDem(n.dem);
+      b.append(t, sl); o.append(b, s); o.onclick = () => veNgay(n.ngay);
+      return o;
+    }));
+  });
+}
+function veNgay(n) {
+  $('lsLui').onclick = veLichSu;
+  taiLs('Ngày ' + dmy(n), 'xemNgay', { ngay: n }, r => {
+    let ds = r.ds.map(([id, code, dvvc, nv, ts]) => ({ id, code, dvvc, nv, ts })).sort((a, b) => b.ts - a.ts);
+    const ul = document.createElement('ul');
+    const tomTat = () => {
+      const d = {}; ds.forEach(x => d[x.dvvc] = (d[x.dvvc] || 0) + 1);
+      $('lsTin').textContent = ds.length ? `Tổng ${ds.length} đơn: ${ghiDem(d)}` : 'Không còn mã nào';
+    };
+    ul.append(...ds.map(x => {
+      const li = dongMa(x, '', daXoa => {
+        if (daXoa) { li.remove(); ds = ds.filter(y => y !== x); tomTat(); }
+        else $('lsTin').textContent = 'Chưa xoá được ' + x.code + ', thử lại';
+      });
+      return li;
+    }));
+    $('lsND').replaceChildren(ul); tomTat();
+  });
+}
+$('xemLs').onclick = veLichSu;
 
 /* ---------- Camera ---------- */
 let luong, chay = false, khoaMan;
