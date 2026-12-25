@@ -63,8 +63,7 @@ main{max-width:560px;margin:0 auto;padding:12px 12px calc(24px + env(safe-area-i
 #lsTin{color:var(--mute);margin:8px 2px}
 #moDc{width:100%;margin-top:18px}#xemLs{width:100%;margin-top:10px}
 #doiNen{width:100%;margin-top:10px}
-#dcFile{position:absolute;width:1px;height:1px;opacity:0;min-height:0}
-#dcChon{width:100%;min-height:54px;font-size:18px;margin-bottom:12px}
+#dcTai{width:100%}
 #dc input[type=date]{-webkit-appearance:none;appearance:none}
 #dcTin{color:var(--mute);margin:8px 2px;overflow-wrap:anywhere}
 #dcTab{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
@@ -176,12 +175,11 @@ li.trong{color:var(--mute);padding:14px}
 <main id="dc" hidden>
   <button id="dcLui">Quay lại</button>
   <h2>Đối chiếu file sàn</h2>
-  <input type="file" id="dcFile" multiple tabindex="-1" aria-hidden="true">
-  <button id="dcChon" class="chinh">Chọn file đơn huỷ</button>
   <div class="hang">
     <div><label for="dcTu">Quét từ ngày</label><input type="date" id="dcTu"></div>
     <div><label for="dcDen">Đến ngày</label><input type="date" id="dcDen"></div>
   </div>
+  <button id="dcTai" class="chinh">So sánh lại</button>
   <div id="dcTin" role="status"></div>
   <div id="dcKQ" hidden>
     <div id="dcTab"></div>
@@ -526,83 +524,25 @@ function veNgay(n) {
 }
 $('xemLs').onclick = veLichSu;
 
-/* ---------- Đối chiếu file sàn: file được đọc ngay trên điện thoại, không gửi đi đâu ---------- */
-const COT_VAN_DON = /^(mã|số) vận đơn|^mã vận chuyển|^(mã|số) theo dõi|^tracking|^waybill|^awb/;
-const COT_DON_HANG = /^(mã|số) đơn|^id đơn|^order (id|sn|no|number)/;
+/* ---------- Đối chiếu file sàn: lấy từ tab Đổ file sàn của Google Sheet ---------- */
 let fileSan = null, dcTab = 'thieu';
-const viTriCot = (row, mau) => row.findIndex(x => {
-  const t = String(x ?? '').normalize('NFC').trim().toLowerCase();
-  return t.length < 40 && mau.test(t);
-});
-const maTrongFile = v => {
-  const c = String(v ?? '').trim().toUpperCase();
-  return /^[A-Z0-9-]{6,40}$/.test(c) && /\d/.test(c) ? c : '';
-};
-function taiExcel() {
-  return window.XLSX ? Promise.resolve() : new Promise((ok, loi) => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/@e965/xlsx@0.20.3/dist/xlsx.core.min.js';
-    s.integrity = 'sha384-mnBT8sXCZGqGzeFvFdidh/dFZnwVtEn9eh9KkYSQXfJtUOzVku17NZodCX362Jw+'; s.crossOrigin = 'anonymous';
-    s.onload = ok; s.onerror = () => { s.remove(); loi(new Error('Chưa tải được bộ đọc Excel, kiểm tra mạng rồi thử lại')); };
-    document.head.append(s);
-  });
-}
-async function docFile(f) {
-  const buf = await f.arrayBuffer();
-  let wb;
+async function taiDc() {
+  $('dcTai').disabled = true; $('dcKQ').hidden = true; $('dcTin').textContent = 'Đang so sánh với file trên Sheet…';
   try {
-    wb = /\.(csv|txt)$/i.test(f.name) ? XLSX.read(new TextDecoder().decode(buf), { type: 'string', raw: true }) : XLSX.read(buf, { type: 'array' });
-  } catch (e) { throw new Error('Không đọc được file ' + f.name + '. Hãy chọn file Excel hoặc CSV'); }
-  return wb.SheetNames.map(n => {
-    const ws = wb.Sheets[n];
-    // một số sàn ghi sai kích thước bảng trong file, nên tính lại
-    const o = Object.keys(ws).filter(k => k[0] !== '!').map(k => XLSX.utils.decode_cell(k));
-    if (!o.length) return [];
-    const max = k => o.reduce((a, x) => Math.max(a, x[k]), 0);
-    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: max('r'), c: max('c') } });
-    return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
-  });
-}
-function locMa(rows, kq) {
-  let cot = -1, cotDon = -1;
-  if (!rows.some(x => viTriCot(x, COT_VAN_DON) >= 0) && rows.length) {
-    const diem = rows[0].map((_, i) => rows.filter(x => DAU_MA.some(d => d[1].test(maTrongFile(x[i])))).length);
-    const max = diem.reduce((a, b) => Math.max(a, b), 0);
-    if (max) cot = diem.indexOf(max);
-  }
-  rows.forEach(row => {
-    const h = viTriCot(row, COT_VAN_DON);
-    if (h >= 0) { cot = h; cotDon = viTriCot(row, COT_DON_HANG); return; }
-    if (cot < 0 || !row.some(x => String(x).trim())) return;
-    const c = maTrongFile(row[cot]);
-    if (c) { if (!kq.ma.has(c)) kq.ma.set(c, cotDon >= 0 ? String(row[cotDon]).trim() : ''); }
-    else if (!String(row[cot]).trim()) kq.trong++;
-  });
-  return cot >= 0;
-}
-$('dcChon').onclick = () => $('dcFile').click();
-$('dcFile').onchange = async e => {
-  const files = [...e.target.files];
-  e.target.value = '';
-  if (!files.length) return;
-  $('dcChon').disabled = true; $('dcKQ').hidden = true; $('dcTin').textContent = 'Đang đọc file…';
-  try {
-    await taiExcel();
-    const kq = { ma: new Map(), trong: 0, ten: files.map(f => f.name).join(', ') };
-    for (const f of files) {
-      let thay = false;
-      for (const rows of await docFile(f)) thay = locMa(rows, kq) || thay;
-      if (!thay) throw new Error('Không tìm thấy cột mã vận đơn trong file ' + f.name);
-    }
-    $('dcTin').textContent = 'Đang lấy đơn đã quét…';
-    let r;
-    try { r = await taiDuLieu(); } catch (x) { throw new Error('Không kết nối được, hãy thử lại'); }
+    const f = await goi('fileSan');
+    const r = f.ok ? await taiDuLieu() : f;
     if (r.err === 'phien' || r.err === 'chan') { quenPhien(); veDangNhap(r.msg); return; }
-    if (!r.ok) throw new Error(r.msg);
-    fileSan = kq; dcTab = 'thieu'; veDc();
-  } catch (x) { fileSan = null; $('dcTin').textContent = x.message; }
-  finally { $('dcChon').disabled = false; }
-};
+    if (!r.ok) {
+      fileSan = null;
+      $('dcTin').textContent = r.err === 'action' ? 'Apps Script chưa cập nhật phần đối chiếu' : r.msg;
+      return;
+    }
+    fileSan = { ma: new Map(f.ds), trong: f.trong, luc: f.luc };
+    veDc();
+  } catch (e) { $('dcTin').textContent = 'Không kết nối được, hãy thử lại'; }
+  finally { $('dcTai').disabled = false; }
+}
+$('dcTai').onclick = taiDc;
 function veDc() {
   if (!fileSan) return;
   const tu = $('dcTu').value, den = $('dcDen').value, kq = { thieu: [], thua: [], khop: [] };
@@ -611,7 +551,7 @@ function veDc() {
     if (x) kq.khop.push({ ...x, don }); else kq.thieu.push({ code, don, dvvc: nhanDien(code) || 'Chưa rõ ĐVVC' });
   });
   daCo.forEach(x => { const n = ngay(x.ts); if (!fileSan.ma.has(x.code) && n >= tu && n <= den) kq.thua.push(x); });
-  $('dcTin').textContent = `${fileSan.ten}: ${fileSan.ma.size} đơn` + (fileSan.trong ? `, ${fileSan.trong} dòng không có mã vận đơn` : '');
+  $('dcTin').textContent = `File trên Sheet: ${fileSan.ma.size} đơn` + (fileSan.luc ? `, đổ lúc ${gio(fileSan.luc)} ${dmy(ngay(fileSan.luc))}` : '') + (fileSan.trong ? `, ${fileSan.trong} dòng không có mã vận đơn` : '');
   const TEN = { thieu: 'Thiếu', thua: 'Thừa', khop: 'Khớp' };
   $('dcTab').replaceChildren(...Object.keys(TEN).map(k => {
     const o = document.createElement('button'), b = document.createElement('b');
@@ -638,9 +578,8 @@ $('dcTu').onchange = $('dcDen').onchange = veDc;
 $('moDc').onclick = () => {
   tatCam(); $('app').hidden = true; $('dc').hidden = false; scrollTo(0, 0);
   const nay = ngay(Date.now());
-  if (!fileSan || !$('dcTu').value) { $('dcTu').value = nay; $('dcDen').value = nay; }
-  if (fileSan) veDc();
-  else $('dcTin').textContent = 'Chọn file Excel hoặc CSV tải từ sàn, chỉ gồm đơn huỷ. Chọn được nhiều file. Ngày quét chỉ dùng để tìm đơn thừa.';
+  if (!$('dcTu').value) { $('dcTu').value = nay; $('dcDen').value = nay; }
+  taiDc();
 };
 $('dcLui').onclick = () => { $('dc').hidden = true; $('app').hidden = false; ve(); };
 
