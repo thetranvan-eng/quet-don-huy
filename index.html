@@ -32,7 +32,10 @@ document.documentElement.dataset.nen = nen;
 </script>
 <style>
 :root{--nhan:#dde3ee;--okbg:#d5f1e3;--okink:#064a2d;--badbg:#c01f2e;--vien:#8c97ad;color-scheme:light;--navy:#14213d;--bg:#eef1f6;--card:#fff;--ink:#14213d;--mute:#56617a;--line:#cfd6e3;--ok:#0b7a4b;--bad:#c01f2e;--wait:#8a5a00}
-:root[data-nen=toi]{--navy:#2b4a94;--bg:#0c111b;--card:#182131;--ink:#e9eef8;--mute:#a7b4ca;--line:#2f3b51;--bad:#ff8a94;--wait:#f3bd55;--nhan:#1e2a3f;--okbg:#0f3d2b;--okink:#b9f3d6;--vien:#5a6985;color-scheme:dark}
+:root[data-nen=toi]{--navy:#2f6fed;--bg:#000;--card:#171717;--ink:#f2f2f2;--mute:#ababab;--line:#333;--bad:#ff8a8a;--wait:#f3bd55;--nhan:#1f1f1f;--okbg:#0d3a24;--okink:#b5f2cf;--vien:#666;color-scheme:dark}
+:root[data-nen=toi] #so{background:#1f1f1f}
+:root[data-nen=toi] #cam:not(.ok):not(.bad){background:#111;border-color:#222}
+:root[data-nen=toi] dialog{border:1px solid #444}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -89,7 +92,7 @@ video,#khung{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;d
 #tungDv{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 #tungDv span{background:var(--card);border-radius:8px;padding:5px 10px;font-variant-numeric:tabular-nums}
 dialog{border:0;border-radius:16px;padding:18px;width:min(92vw,420px);color:var(--ink);background:var(--card)}
-dialog::backdrop{background:rgba(11,18,34,.7)}
+dialog::backdrop{background:rgba(0,0,0,.75)}
 dialog h2{margin:0}dialog #maLa{font-size:20px;font-weight:700;overflow-wrap:anywhere;margin:6px 0 14px}
 #chonDv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
 #chonDv button{min-height:56px;font-size:18px}
@@ -587,7 +590,7 @@ $('dcLui').onclick = () => { $('dc').hidden = true; $('app').hidden = false; ve(
 function veNen() {
   document.documentElement.dataset.nen = nen;
   $('doiNen').textContent = nen === 'toi' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối';
-  document.querySelector('meta[name=theme-color]').content = nen === 'toi' ? '#0c111b' : '#14213d';
+  document.querySelector('meta[name=theme-color]').content = nen === 'toi' ? '#000000' : '#14213d';
 }
 $('doiNen').onclick = () => { nen = nen === 'toi' ? 'sang' : 'toi'; kho.set('nen', nen); veNen(); };
 veNen();
