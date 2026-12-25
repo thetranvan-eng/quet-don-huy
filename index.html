@@ -33,8 +33,8 @@ main{max-width:560px;margin:0 auto;padding:12px 12px calc(24px + env(safe-area-i
 .hang{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
 #cam{position:relative;height:38vh;min-height:220px;background:#0b1222;border-radius:14px;overflow:hidden;border:5px solid #0b1222}
 #cam.ok{border-color:#19b36f}#cam.bad{border-color:#e5293a}
-video{width:100%;height:100%;object-fit:cover;display:block}
-#vach{position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff4d5e}
+video,#khung{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+#vach{pointer-events:none;position:absolute;left:6%;right:6%;top:50%;height:2px;background:#ff4d5e}
 #moCam{position:absolute;inset:0;margin:auto;width:210px;height:56px}
 #den{position:absolute;right:8px;bottom:8px}
 #bao{margin:10px 0;padding:10px 14px;border-radius:10px;background:#dde3ee;min-height:62px;overflow-wrap:anywhere}
@@ -76,7 +76,8 @@ li.trong{color:var(--mute);padding:14px}
     <div><label for="nv">Người quét</label><select id="nv"></select></div>
   </div>
   <div id="cam">
-    <video id="v" playsinline muted></video>
+    <video id="v" playsinline webkit-playsinline muted disablepictureinpicture></video>
+    <canvas id="khung" hidden></canvas>
     <div id="vach" hidden></div>
     <button id="moCam" class="chinh">Bật camera quét</button>
     <button id="den" hidden>Đèn</button>
@@ -266,7 +267,7 @@ function ve() {
 
 /* ---------- Camera ---------- */
 let luong, chay = false, khoaMan;
-const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
+const cv = $('khung'), cx = cv.getContext('2d', { willReadFrequently: true });
 async function batCam() {
   moLoa();
   if (!$('dvvc').value || !$('nv').value) { bao(false, 'Chưa bật camera', 'Hãy chọn ĐVVC và người quét trước'); return; }
@@ -278,7 +279,7 @@ async function batCam() {
     if (cap.focusMode && cap.focusMode.includes('continuous')) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
     $('den').hidden = !cap.torch; let bat = false;
     $('den').onclick = () => { bat = !bat; tr.applyConstraints({ advanced: [{ torch: bat }] }).catch(() => {}); };
-    $('moCam').hidden = true; $('vach').hidden = false;
+    $('moCam').hidden = true; $('vach').hidden = false; cv.hidden = false;
     try { khoaMan = await navigator.wakeLock.request('screen'); } catch (e) {}
     chay = true; quet(luong);
   } catch (e) {
@@ -290,32 +291,38 @@ async function batCam() {
 function tatCam() {
   chay = false;
   if (luong) luong.getTracks().forEach(t => t.stop());
-  luong = null; $('v').srcObject = null; $('moCam').hidden = false; $('vach').hidden = true; $('den').hidden = true;
+  luong = null; $('v').srcObject = null; $('moCam').hidden = false; $('vach').hidden = true; $('den').hidden = true; cv.hidden = true;
   if (khoaMan) { khoaMan.release().catch(() => {}); khoaMan = null; }
 }
 $('moCam').onclick = batCam;
+// trình duyệt trong Zalo/Facebook... ép video ra toàn màn hình: thoát ra và báo cách mở đúng
+$('v').addEventListener('webkitbeginfullscreen', () => {
+  try { $('v').webkitExitFullscreen(); } catch (e) {}
+  tatCam();
+  bao(false, 'Trình duyệt này không quét được', 'Hãy copy link rồi mở bằng Safari');
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) tatCam(); });
 
 async function quet(cua) {
   let doc;
-  try { doc = new BarcodeDetectionAPI.BarcodeDetector({ formats: ['code_128', 'code_39'] }); }
+  try { doc = new BarcodeDetectionAPI.BarcodeDetector({ formats: ['code_128', 'code_39', 'qr_code'] }); }
   catch (e) { tatCam(); bao(false, 'Chưa tải được bộ đọc mã', 'Kiểm tra mạng rồi tải lại trang'); return; }
   const v = $('v');
   let ung = '', lanUng = 0, vua = '', luc = 0, loi = 0;
   while (chay && luong === cua) {
     try {
       if (v.videoWidth) {
-        // chỉ đọc vùng giữa khung hình đang hiển thị
+        // đọc toàn bộ phần hình đang hiển thị
         const tl = Math.max(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
-        const w = Math.round(v.clientWidth / tl), h = Math.round(v.clientHeight / tl * .5);
-        cv.width = w; cv.height = h;
+        const w = Math.round(v.clientWidth / tl), h = Math.round(v.clientHeight / tl);
+        if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         cx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, w, h);
         const kq = await doc.detect(cv);
         if (!chay || luong !== cua) return;
         loi = 0;
-        // nhiều mã trong khung: lấy mã gần vạch đỏ nhất
+        // bỏ qua QR quà tặng / link web; nhiều mã trong khung: lấy mã gần vạch đỏ nhất
         const xa = m => Math.abs(m.boundingBox.y + m.boundingBox.height / 2 - h / 2);
-        const m = kq.filter(k => k.rawValue).sort((a, b) => xa(a) - xa(b))[0];
+        const m = kq.filter(k => /^[A-Z0-9-]{6,40}$/i.test(k.rawValue.trim())).sort((a, b) => xa(a) - xa(b))[0];
         if (m) {
           const c = m.rawValue.trim().toUpperCase();
           lanUng = c === ung ? lanUng + 1 : 1; ung = c;
